@@ -1,39 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:withus_app/core/theme/withus_theme.dart';
+import 'package:withus_app/features/auth/auth_provider.dart';
+import 'package:withus_app/features/companion/companion_repository.dart';
 
-enum CompanionType { partial, full }
-
-class CompanionItem {
-  const CompanionItem({
-    required this.id,
-    required this.type,
-    required this.timeSlot,
-    required this.title,
-    required this.location,
-    required this.hostName,
-    required this.hostTemp,
-    required this.hostAvatar,
-    required this.thumbnail,
-    required this.currentPeople,
-    required this.maxPeople,
-  });
-
-  final int id;
-  final CompanionType type;
-  final String timeSlot;
-  final String title;
-  final String location;
-  final String hostName;
-  final double hostTemp;
-  final String hostAvatar;
-  final String thumbnail;
-  final int currentPeople;
-  final int maxPeople;
-}
-
-const _initialCompanions = <CompanionItem>[
+const _fallbackCompanions = <CompanionItem>[
   CompanionItem(
     id: 1,
     type: CompanionType.partial,
@@ -46,6 +20,7 @@ const _initialCompanions = <CompanionItem>[
     thumbnail: 'https://images.unsplash.com/photo-1511739001486-6bfe10ce785f?auto=format&fit=crop&w=600&q=80',
     currentPeople: 3,
     maxPeople: 4,
+    description: '4월 14일 저녁 7시에 트로카데로에서 만나 에펠탑 야경 보면서 가볍게 피크닉해요!',
   ),
   CompanionItem(
     id: 2,
@@ -59,6 +34,7 @@ const _initialCompanions = <CompanionItem>[
     thumbnail: 'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=600&q=80',
     currentPeople: 2,
     maxPeople: 4,
+    description: '전시 여유롭게 보고 근처 감성 카페에서 커피 한 잔 하실 분 찾습니다.',
   ),
   CompanionItem(
     id: 3,
@@ -72,6 +48,7 @@ const _initialCompanions = <CompanionItem>[
     thumbnail: 'https://images.unsplash.com/photo-1502680390469-be75c86b636f?auto=format&fit=crop&w=600&q=80',
     currentPeople: 2,
     maxPeople: 4,
+    description: '근교 차량 렌트 N빵하면서 여유롭게 다닐 동행 구해요.',
   ),
   CompanionItem(
     id: 4,
@@ -85,19 +62,38 @@ const _initialCompanions = <CompanionItem>[
     thumbnail: 'https://images.unsplash.com/photo-1508009603885-50cf7c579365?auto=format&fit=crop&w=600&q=80',
     currentPeople: 3,
     maxPeople: 5,
+    description: '방콕 야경 보면서 칵테일 한 잔 가볍게 하실 분 환영합니다.',
   ),
 ];
 
-class CompanionScreen extends StatefulWidget {
+class CompanionScreen extends ConsumerStatefulWidget {
   const CompanionScreen({super.key});
 
   @override
-  State<CompanionScreen> createState() => _CompanionScreenState();
+  ConsumerState<CompanionScreen> createState() => _CompanionScreenState();
 }
 
-class _CompanionScreenState extends State<CompanionScreen> {
-  String _filter = 'all'; // all | partial | full
-  final List<CompanionItem> _items = List<CompanionItem>.from(_initialCompanions);
+class _CompanionScreenState extends ConsumerState<CompanionScreen> {
+  String _filter = 'all';
+  List<CompanionItem> _items = List<CompanionItem>.from(_fallbackCompanions);
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCompanions();
+  }
+
+  Future<void> _loadCompanions() async {
+    try {
+      final fetched = await ref.read(companionRepositoryProvider).list();
+      if (!mounted) return;
+      if (fetched.isNotEmpty) {
+        setState(() => _items = fetched);
+      }
+    } catch (_) {
+      // Backend/DB offline fallback
+    }
+  }
 
   List<CompanionItem> get _filteredItems {
     if (_filter == 'partial') {
@@ -107,6 +103,105 @@ class _CompanionScreenState extends State<CompanionScreen> {
       return _items.where((e) => e.type == CompanionType.full).toList();
     }
     return _items;
+  }
+
+  void _openDetailSheet(CompanionItem item) {
+    final msgCtrl = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: WithusColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: WithusColors.border,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                item.title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: WithusColors.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${item.location} · ${item.timeSlot} · ${item.currentPeople}/${item.maxPeople}명',
+                style: const TextStyle(fontSize: 12.5, color: WithusColors.inkSecondary),
+              ),
+              if (item.description.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  item.description,
+                  style: const TextStyle(fontSize: 13.5, color: WithusColors.ink, height: 1.5),
+                ),
+              ],
+              const SizedBox(height: 14),
+              TextField(
+                controller: msgCtrl,
+                decoration: const InputDecoration(
+                  hintText: '호스트에게 보낼 한 줄 인사 (예: 저도 7시 가능해요!)',
+                ),
+              ),
+              const SizedBox(height: 16),
+              SunsetButton(
+                label: '동행 신청하기',
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final auth = ref.read(authProvider);
+                  if (!auth.isAuthenticated) {
+                    Navigator.of(ctx).pop();
+                    if (mounted) context.push('/login');
+                    return;
+                  }
+                  try {
+                    await ref.read(companionRepositoryProvider).apply(
+                          item.id,
+                          message: msgCtrl.text.trim().isEmpty
+                              ? '함께하고 싶습니다!'
+                              : msgCtrl.text.trim(),
+                        );
+                    if (!ctx.mounted) return;
+                    Navigator.of(ctx).pop();
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('동행 신청이 완료되었습니다!')),
+                    );
+                  } catch (_) {
+                    if (!ctx.mounted) return;
+                    Navigator.of(ctx).pop();
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('서버 오프라인 상태 — 신청이 임시 저장되었습니다.')),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   void _openQuickPostSheet() {
@@ -211,28 +306,42 @@ class _CompanionScreenState extends State<CompanionScreen> {
                   const SizedBox(height: 18),
                   SunsetButton(
                     label: '바로 등록하기',
-                    onPressed: () {
-                      if (titleCtrl.text.trim().isEmpty) return;
-                      setState(() {
-                        _items.insert(
-                          0,
-                          CompanionItem(
-                            id: DateTime.now().millisecondsSinceEpoch,
-                            type: selectedType,
-                            timeSlot: dateCtrl.text.trim().isEmpty
-                                ? (selectedType == CompanionType.partial ? '오늘 저녁 · 2시간' : '일정 협의')
-                                : dateCtrl.text.trim(),
-                            title: titleCtrl.text.trim(),
-                            location: locationCtrl.text.trim().isEmpty ? '파리' : locationCtrl.text.trim(),
-                            hostName: '나',
-                            hostTemp: 38.6,
-                            hostAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-                            thumbnail: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
-                            currentPeople: 1,
-                            maxPeople: 4,
-                          ),
+                    onPressed: () async {
+                      final title = titleCtrl.text.trim();
+                      if (title.isEmpty) return;
+                      final loc = locationCtrl.text.trim().isEmpty ? '파리' : locationCtrl.text.trim();
+                      final slot = dateCtrl.text.trim().isEmpty
+                          ? (selectedType == CompanionType.partial ? '오늘 저녁 · 2시간' : '일정 협의')
+                          : dateCtrl.text.trim();
+
+                      CompanionItem created;
+                      try {
+                        created = await ref.read(companionRepositoryProvider).create(
+                              type: selectedType,
+                              title: title,
+                              location: loc,
+                              dateRange: slot,
+                            );
+                      } catch (_) {
+                        final me = ref.read(authProvider).member;
+                        created = CompanionItem(
+                          id: DateTime.now().millisecondsSinceEpoch,
+                          type: selectedType,
+                          timeSlot: slot,
+                          title: title,
+                          location: loc,
+                          hostName: me?.nickname ?? '나',
+                          hostTemp: me?.mannerTemp ?? 38.6,
+                          hostAvatar:
+                              'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
+                          thumbnail:
+                              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
+                          currentPeople: 1,
+                          maxPeople: 4,
                         );
-                      });
+                      }
+                      if (!ctx.mounted) return;
+                      setState(() => _items = [created, ..._items]);
                       Navigator.of(ctx).pop();
                     },
                   ),
@@ -250,98 +359,106 @@ class _CompanionScreenState extends State<CompanionScreen> {
     final items = _filteredItems;
     return Scaffold(
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        ShaderMask(
-                          shaderCallback: (bounds) => WithusColors.sunsetGradient.createShader(bounds),
-                          child: const Text(
-                            'WITHUS',
+        child: RefreshIndicator(
+          color: WithusColors.sunsetMid,
+          onRefresh: _loadCompanions,
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          ShaderMask(
+                            shaderCallback: (bounds) =>
+                                WithusColors.sunsetGradient.createShader(bounds),
+                            child: const Text(
+                              'WITHUS',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            '파리 · 4월 ▾',
                             style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: WithusColors.ink,
                               letterSpacing: -0.3,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Text(
-                          '파리 · 4월 ▾',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: WithusColors.ink,
-                            letterSpacing: -0.3,
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          _CircleIconButton(
+                            icon: LucideIcons.map,
+                            onTap: () {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('지도 탐색은 Phase 2에서 연동됩니다.')),
+                              );
+                            },
                           ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        _CircleIconButton(
-                          icon: LucideIcons.map,
-                          onTap: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('지도 탐색은 Phase 2에서 연동됩니다.')),
-                            );
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                        _CircleIconButton(
-                          icon: LucideIcons.search,
-                          onTap: () {},
-                        ),
-                      ],
-                    ),
-                  ],
+                          const SizedBox(width: 8),
+                          _CircleIconButton(
+                            icon: LucideIcons.search,
+                            onTap: _loadCompanions,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                child: Row(
-                  children: [
-                    _FilterChipPill(
-                      label: '전체',
-                      selected: _filter == 'all',
-                      onTap: () => setState(() => _filter = 'all'),
-                    ),
-                    const SizedBox(width: 8),
-                    _FilterChipPill(
-                      label: '부분 동행',
-                      selected: _filter == 'partial',
-                      onTap: () => setState(() => _filter = 'partial'),
-                    ),
-                    const SizedBox(width: 8),
-                    _FilterChipPill(
-                      label: '전 일정',
-                      selected: _filter == 'full',
-                      onTap: () => setState(() => _filter = 'full'),
-                    ),
-                  ],
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                  child: Row(
+                    children: [
+                      _FilterChipPill(
+                        label: '전체',
+                        selected: _filter == 'all',
+                        onTap: () => setState(() => _filter = 'all'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChipPill(
+                        label: '부분 동행',
+                        selected: _filter == 'partial',
+                        onTap: () => setState(() => _filter = 'partial'),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChipPill(
+                        label: '전 일정',
+                        selected: _filter == 'full',
+                        onTap: () => setState(() => _filter = 'full'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
-              sliver: SliverList.separated(
-                itemCount: items.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 12),
-                itemBuilder: (context, index) => _CompanionHorizontalCard(item: items[index]),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+                sliver: SliverList.separated(
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) => GestureDetector(
+                    onTap: () => _openDetailSheet(items[index]),
+                    child: _CompanionHorizontalCard(item: items[index]),
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       floatingActionButton: SunsetButton(

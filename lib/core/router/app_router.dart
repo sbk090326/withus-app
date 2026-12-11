@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:withus_app/core/theme/withus_theme.dart';
+import 'package:withus_app/features/auth/login_screen.dart';
+import 'package:withus_app/features/auth/signup_screen.dart';
 import 'package:withus_app/features/chat/chat_screen.dart';
 import 'package:withus_app/features/companion/companion_screen.dart';
 import 'package:withus_app/features/explore/explore_screen.dart';
@@ -11,6 +13,14 @@ import 'package:withus_app/features/trip/trip_screen.dart';
 final appRouter = GoRouter(
   initialLocation: '/companion',
   routes: [
+    GoRoute(
+      path: '/login',
+      builder: (context, state) => const LoginScreen(),
+    ),
+    GoRoute(
+      path: '/signup',
+      builder: (context, state) => const SignupScreen(),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) {
         return _WithusMainShell(navigationShell: navigationShell);

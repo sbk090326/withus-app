@@ -1,39 +1,103 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:withus_app/core/network/api_client.dart';
+import 'package:withus_app/core/network/stomp_service.dart';
 import 'package:withus_app/core/theme/withus_theme.dart';
+import 'package:withus_app/features/auth/auth_provider.dart';
+import 'package:withus_app/features/chat/chat_repository.dart';
 
-class _ChatMsg {
-  const _ChatMsg({required this.text, required this.isMe});
-
-  final String text;
-  final bool isMe;
-}
-
-class ChatScreen extends StatefulWidget {
+class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
 
   @override
-  State<ChatScreen> createState() => _ChatScreenState();
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  static const _defaultRoomId = 1;
   final _ctrl = TextEditingController();
-  final List<_ChatMsg> _messages = [
-    const _ChatMsg(text: '안녕하세요! 7시에 트로카데로 계단 앞에서 뵐까요?', isMe: false),
-    const _ChatMsg(text: '좋아요! 저는 바게트랑 치즈 챙겨갈게요.', isMe: true),
-    const _ChatMsg(text: '저도 와인 사서 10분 일찍 도착할게요!', isMe: false),
+  final _stomp = WithusStompService();
+
+  List<ChatMessageDto> _messages = const [
+    ChatMessageDto(
+      content: '안녕하세요! 7시에 트로카데로 계단 앞에서 뵐까요?',
+      senderNickname: '지니',
+      isMe: false,
+    ),
+    ChatMessageDto(
+      content: '좋아요! 저는 바게트랑 치즈 챙겨갈게요.',
+      senderNickname: '나',
+      isMe: true,
+    ),
+    ChatMessageDto(
+      content: '저도 와인 사서 10분 일찍 도착할게요!',
+      senderNickname: '미나',
+      isMe: false,
+    ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _initChat();
+  }
+
+  Future<void> _initChat() async {
+    final member = ref.read(authProvider).member;
+    try {
+      final history = await ref
+          .read(chatRepositoryProvider)
+          .getMessages(_defaultRoomId, myMemberId: member?.id);
+      if (mounted && history.isNotEmpty) {
+        setState(() => _messages = history);
+      }
+    } catch (_) {
+      // Offline fallback keeps sample chat messages
+    }
+
+    final token = await ref.read(tokenStorageProvider).getAccessToken();
+    if (token != null && token.isNotEmpty) {
+      const wsUrl = String.fromEnvironment(
+        'WS_BASE_URL',
+        defaultValue: 'ws://10.0.2.2:8080/ws-chat',
+      );
+      _stomp.connect(
+        wsUrl: wsUrl,
+        accessToken: token,
+        roomId: _defaultRoomId,
+        onMessage: (json) {
+          if (!mounted) return;
+          setState(() {
+            _messages = [
+              ..._messages,
+              ChatMessageDto.fromJson(json, myMemberId: member?.id),
+            ];
+          });
+        },
+      );
+    }
+  }
 
   void _send() {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
-    setState(() {
-      _messages.add(_ChatMsg(text: text, isMe: true));
-      _ctrl.clear();
-    });
+    _ctrl.clear();
+
+    if (_stomp.isConnected) {
+      _stomp.sendMessage(roomId: _defaultRoomId, content: text);
+    } else {
+      setState(() {
+        _messages = [
+          ..._messages,
+          ChatMessageDto(content: text, senderNickname: '나', isMe: true),
+        ];
+      });
+    }
   }
 
   @override
   void dispose() {
+    _stomp.disconnect();
     _ctrl.dispose();
     super.dispose();
   }
@@ -144,7 +208,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       border: m.isMe ? null : Border.all(color: WithusColors.border),
                     ),
                     child: Text(
-                      m.text,
+                      m.content,
                       style: TextStyle(
                         fontSize: 13.5,
                         color: m.isMe ? Colors.white : WithusColors.ink,
